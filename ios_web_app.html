@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <!-- 確保畫面適應手機且禁止縮放 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <!-- === iOS Web App 專用標籤 === -->
+    <!-- 讓網頁可以在全螢幕模式下執行 (隱藏 Safari 網址列) -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <!-- 設定頂部狀態列的樣式 (預設、黑色或半透明) -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <!-- 設定加到主畫面時的 App 名稱 -->
+    <meta name="apple-mobile-web-app-title" content="上車訓覺">
+    
+    <!-- App 圖示 (如果你有自己的圖示，可以將 href 替換為你的圖片網址) -->
+    <!-- 這裡使用一個預設的貓咪 Emoji 圖片作為示範 -->
+    <link rel="apple-touch-icon" href="https://fonts.gstatic.com/s/e/notoemoji/latest/1f408/512.png">
+    <!-- ========================= -->
+
+    <title>上車訓覺 - KMB 實時到站</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        body { 
+            font-family: 'PingFang HK', 'Helvetica Neue', Helvetica, Arial, sans-serif; 
+            background-color: #fffbeb; 
+            /* 避免在 iOS 上長按出現選取文字或選單 */
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        /* 隱藏滾動條但保留滾動功能 */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        @keyframes zzz {
+            0% { opacity: 0; transform: translateY(0) scale(0.8); }
+            50% { opacity: 1; transform: translateY(-10px) scale(1.1); }
+            100% { opacity: 0; transform: translateY(-20px) scale(1); }
+        }
+        .animate-zzz-1 { animation: zzz 3s infinite; }
+        .animate-zzz-2 { animation: zzz 3s infinite 1s; }
+        .animate-zzz-3 { animation: zzz 3s infinite 2s; }
+
+        /* 允許輸入框可以選取文字，否則無法輸入 */
+        input, select {
+            -webkit-user-select: auto;
+            user-select: auto;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // 貓貓在巴士睡覺的插圖組件
+        const SleepingCatSVG = () => (
+            <div className="flex justify-center my-4 relative pointer-events-none">
+                <svg viewBox="0 0 240 140" className="w-full max-w-[240px] h-auto drop-shadow-md">
+                    {/* 巴士座位 */}
+                    <path d="M 20 80 L 200 80 Q 210 80 210 90 L 210 130 Q 210 140 200 140 L 20 140 Q 10 140 10 130 L 10 90 Q 10 80 20 80 Z" fill="#FCD34D" />
+                    <path d="M 30 50 L 190 50 Q 200 50 200 60 L 200 80 L 20 80 L 20 60 Q 20 50 30 50 Z" fill="#F59E0B" />
+                    {/* 睡覺的貓咪 */}
+                    <path d="M 70 120 Q 110 70 160 120 Z" fill="#4B5563" />
+                    <path d="M 60 120 Q 110 80 150 120 Z" fill="#374151" />
+                    {/* 貓頭 */}
+                    <circle cx="70" cy="110" r="22" fill="#374151" />
+                    {/* 耳朵 */}
+                    <polygon points="55,95 45,70 70,85" fill="#374151" />
+                    <polygon points="85,95 95,70 70,85" fill="#374151" />
+                    {/* 閉著的眼睛 */}
+                    <path d="M 58 112 Q 63 118 68 112" fill="none" stroke="#9CA3AF" strokeWidth="2" strokeLinecap="round" />
+                    <path d="M 72 112 Q 77 118 82 112" fill="none" stroke="#9CA3AF" strokeWidth="2" strokeLinecap="round" />
+                    {/* 尾巴 */}
+                    <path d="M 150 115 Q 180 115 170 90" fill="none" stroke="#374151" strokeWidth="12" strokeLinecap="round" />
+                    {/* Zzz 動畫 */}
+                    <text x="85" y="65" fontSize="16" fill="#6B7280" className="animate-zzz-1 font-bold">Z</text>
+                    <text x="105" y="50" fontSize="20" fill="#6B7280" className="animate-zzz-2 font-bold">z</text>
+                    <text x="125" y="35" fontSize="24" fill="#6B7280" className="animate-zzz-3 font-bold">z</text>
+                </svg>
+            </div>
+        );
+
+        const App = () => {
+            const [activeTab, setActiveTab] = useState('eta'); // 'eta' or 'journey'
+            const [globalStops, setGlobalStops] = useState({});
+            
+            // 共用狀態
+            const [searchRoute, setSearchRoute] = useState('');
+            const [routeList, setRouteList] = useState([]);
+            const [selectedBound, setSelectedBound] = useState('');
+            const [routeStops, setRouteStops] = useState([]);
+            
+            // ETA 狀態
+            const [selectedStop, setSelectedStop] = useState('');
+            const [etas, setEtas] = useState([]);
+            
+            // 車程狀態
+            const [startStop, setStartStop] = useState('');
+            const [endStop, setEndStop] = useState('');
+            const [journeyResult, setJourneyResult] = useState(null);
+
+            const [loading, setLoading] = useState(false);
+            const [message, setMessage] = useState('輸入路線開始搜尋 🐾');
+
+            // 1. 初始化
+            useEffect(() => {
+                const fetchAllStops = async () => {
+                    try {
+                        const res = await fetch('https://data.etabus.gov.hk/v1/transport/kmb/stop');
+                        const json = await res.json();
+                        const stopDict = {};
+                        json.data.forEach(stop => {
+                            stopDict[stop.stop] = stop;
+                        });
+                        setGlobalStops(stopDict);
+                    } catch (err) {
+                        setMessage('無法獲取車站基礎資料。');
+                    }
+                };
+                fetchAllStops();
+            }, []);
+
+            // 2. 搜尋路線
+            const handleSearchRoute = async () => {
+                if (!searchRoute.trim()) return;
+                
+                // 收起手機鍵盤
+                document.activeElement.blur();
+                
+                setLoading(true);
+                setMessage('貓貓正在尋找路線...');
+                setRouteList([]);
+                setSelectedBound('');
+                setRouteStops([]);
+                setEtas([]);
+                setJourneyResult(null);
+
+                try {
+                    const routeUpper = searchRoute.trim().toUpperCase();
+                    const res = await fetch(`https://data.etabus.gov.hk/v1/transport/kmb/route/`);
+                    const json = await res.json();
+                    
+                    const matches = json.data.filter(r => r.route === routeUpper);
+                    
+                    if (matches.length > 0) {
+                        setRouteList(matches);
+                        setMessage('請選擇行車方向 🐾');
+                    } else {
+                        setMessage(`找不到路線 ${routeUpper} 😿`);
+                    }
+                } catch (err) {
+                    setMessage('搜尋路線失敗。');
+                }
+                setLoading(false);
+            };
+
+            // 3. 選擇方向
+            useEffect(() => {
+                const fetchRouteStops = async () => {
+                    if (!selectedBound || routeList.length === 0) return;
+                    setLoading(true);
+                    setMessage('正在獲取沿途車站...');
+                    
+                    try {
+                        const route = routeList[0].route;
+                        const apiDirection = selectedBound === 'I' ? 'inbound' : 'outbound';
+                        
+                        const res = await fetch(`https://data.etabus.gov.hk/v1/transport/kmb/route-stop/${route}/${apiDirection}/1`);
+                        const json = await res.json();
+                        
+                        const stopsData = json.data.map(rs => {
+                            const stopInfo = globalStops[rs.stop];
+                            return {
+                                stopId: rs.stop,
+                                seq: rs.seq,
+                                name: stopInfo ? stopInfo.name_tc : '未知車站'
+                            };
+                        });
+                        
+                        setRouteStops(stopsData);
+                        setSelectedStop('');
+                        setStartStop('');
+                        setEndStop('');
+                        setMessage('請選擇巴士站 🐾');
+                    } catch (err) {
+                        setMessage('獲取車站失敗。');
+                    }
+                    setLoading(false);
+                };
+
+                fetchRouteStops();
+            }, [selectedBound, routeList, globalStops]);
+
+            // 4. 獲取 ETA
+            const fetchETA = async (stopId = selectedStop) => {
+                if (!stopId || routeList.length === 0 || !selectedBound) return;
+                setLoading(true);
+                setMessage('貓貓正在看時間表...');
+                
+                try {
+                    const route = routeList[0].route;
+                    const res = await fetch(`https://data.etabus.gov.hk/v1/transport/kmb/eta/${stopId}/${route}/1`);
+                    const json = await res.json();
+                    
+                    const validEtas = json.data.filter(eta => eta.dir === selectedBound && eta.eta != null);
+                    validEtas.sort((a, b) => new Date(a.eta) - new Date(b.eta));
+                    setEtas(validEtas.slice(0, 3));
+                    
+                    if (validEtas.length === 0) {
+                        setMessage('暫時沒有班次資料 💤');
+                    } else {
+                        setMessage('更新成功！🐾');
+                    }
+                } catch (err) {
+                    setMessage('獲取到站時間失敗。');
+                }
+                setLoading(false);
+            };
+
+            useEffect(() => {
+                if (activeTab === 'eta' && selectedStop) {
+                    fetchETA(selectedStop);
+                }
+            }, [selectedStop, activeTab]);
+
+            // 5. 計算車程
+            const calculateJourney = async () => {
+                if (!startStop || !endStop) {
+                    setMessage('請選擇上車和下車點喔 🐾');
+                    return;
+                }
+                setLoading(true);
+                setMessage('貓貓正在計算車程...');
+                setJourneyResult(null);
+
+                try {
+                    const route = routeList[0].route;
+                    const startRes = await fetch(`https://data.etabus.gov.hk/v1/transport/kmb/eta/${startStop}/${route}/1`);
+                    const startJson = await startRes.json();
+                    const validStartEtas = startJson.data.filter(eta => eta.dir === selectedBound && eta.eta != null);
+
+                    const endRes = await fetch(`https://data.etabus.gov.hk/v1/transport/kmb/eta/${endStop}/${route}/1`);
+                    const endJson = await endRes.json();
+                    const validEndEtas = endJson.data.filter(eta => eta.dir === selectedBound && eta.eta != null);
+
+                    if (validStartEtas.length > 0 && validEndEtas.length > 0) {
+                        validStartEtas.sort((a, b) => new Date(a.eta) - new Date(b.eta));
+                        validEndEtas.sort((a, b) => new Date(a.eta) - new Date(b.eta));
+
+                        const startTime = new Date(validStartEtas[0].eta);
+                        const endTimeObj = validEndEtas.find(e => new Date(e.eta) > startTime);
+
+                        if (endTimeObj) {
+                            const endTime = new Date(endTimeObj.eta);
+                            const diffMins = Math.round((endTime - startTime) / (1000 * 60));
+                            setJourneyResult(diffMins);
+                            setMessage('計算完成！🐾');
+                        } else {
+                             setMessage('無法配對班次。');
+                        }
+                    } else {
+                        setMessage('無足夠實時數據。');
+                    }
+                } catch (err) {
+                    setMessage('計算車程錯誤。');
+                }
+                setLoading(false);
+            };
+
+            const formatTime = (isoString) => {
+                if (!isoString) return '';
+                const date = new Date(isoString);
+                return date.toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit', hour12: false });
+            };
+
+            const getCountdown = (isoString) => {
+                if (!isoString) return '';
+                const diffMs = new Date(isoString) - new Date();
+                const diffMins = Math.floor(diffMs / 60000);
+                if (diffMins <= 0) return '即將抵達';
+                return `${diffMins} 分鐘`;
+            };
+
+            return (
+                <div className="max-w-md mx-auto min-h-screen bg-amber-50 pb-24 text-gray-800 relative shadow-xl overflow-hidden">
+                    {/* Header - 加入 pt-safe 以適應 iPhone 瀏海/動態島 */}
+                    <div className="bg-amber-400 p-6 pt-12 rounded-b-[40px] shadow-sm text-center relative">
+                        <h1 className="text-3xl font-black text-amber-900 tracking-wider">上車訓覺</h1>
+                        <p className="text-amber-800 font-medium mt-1 opacity-80 text-sm">九巴實時到站小助手</p>
+                    </div>
+
+                    <SleepingCatSVG />
+
+                    <div className="px-5">
+                        <div className="text-center text-amber-600 font-medium mb-4 min-h-[24px]">
+                            {loading ? <span className="animate-pulse">{message}</span> : message}
+                        </div>
+
+                        <div className="flex bg-amber-100 rounded-2xl p-1 mb-5">
+                            <button 
+                                onClick={() => setActiveTab('eta')}
+                                className={`flex-1 py-3 text-lg font-bold rounded-xl transition-colors ${activeTab === 'eta' ? 'bg-white text-amber-600 shadow-sm' : 'text-amber-700/60'}`}
+                            >
+                                實時到站
+                            </button>
+                            <button 
+                                onClick={() => setActiveTab('journey')}
+                                className={`flex-1 py-3 text-lg font-bold rounded-xl transition-colors ${activeTab === 'journey' ? 'bg-white text-amber-600 shadow-sm' : 'text-amber-700/60'}`}
+                            >
+                                預計車程
+                            </button>
+                        </div>
+
+                        <div className="bg-white p-5 rounded-3xl shadow-sm border border-amber-100 mb-5">
+                            <div className="flex gap-2">
+                                <input 
+                                    type="text" 
+                                    placeholder="路線 (例: 1A)" 
+                                    className="w-full bg-amber-50 border border-amber-200 text-lg rounded-2xl px-4 py-3 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-200 transition-all uppercase"
+                                    value={searchRoute}
+                                    onChange={(e) => setSearchRoute(e.target.value)}
+                                    onKeyDown={(e) => e.key === 'Enter' && handleSearchRoute()}
+                                    enterKeyHint="search"
+                                />
+                                <button 
+                                    onClick={handleSearchRoute}
+                                    className="bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white px-5 rounded-2xl font-bold transition-colors whitespace-nowrap shadow-sm"
+                                    disabled={loading}
+                                >
+                                    搜尋
+                                </button>
+                            </div>
+
+                            {routeList.length > 0 && (
+                                <div className="mt-4">
+                                    <label className="block text-sm font-bold text-amber-700 mb-2">行車方向</label>
+                                    <select 
+                                        className="w-full bg-amber-50 border border-amber-200 text-base rounded-2xl px-4 py-3 outline-none focus:border-amber-400 appearance-none font-medium"
+                                        value={selectedBound}
+                                        onChange={(e) => setSelectedBound(e.target.value)}
+                                    >
+                                        <option value="">-- 請選擇方向 --</option>
+                                        {routeList.map(r => (
+                                            <option key={r.bound} value={r.bound}>
+                                                往 {r.dest_tc} (由 {r.orig_tc} 開出)
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+                        </div>
+
+                        {activeTab === 'eta' && routeStops.length > 0 && (
+                            <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
+                                <div className="bg-white p-5 rounded-3xl shadow-sm border border-amber-100 mb-5">
+                                    <label className="block text-sm font-bold text-amber-700 mb-2">選擇巴士站</label>
+                                    <select 
+                                        className="w-full bg-amber-50 border border-amber-200 text-base rounded-2xl px-4 py-3 outline-none focus:border-amber-400 appearance-none font-medium"
+                                        value={selectedStop}
+                                        onChange={(e) => setSelectedStop(e.target.value)}
+                                    >
+                                        <option value="">-- 請選擇巴士站 --</option>
+                                        {routeStops.map(stop => (
+                                            <option key={`${stop.stopId}-${stop.seq}`} value={stop.stopId}>
+                                                {stop.seq}. {stop.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                {selectedStop && etas.length > 0 && (
+                                    <div className="space-y-3">
+                                        {etas.map((eta, index) => (
+                                            <div key={index} className="bg-white p-4 rounded-3xl shadow-sm border border-amber-100 flex items-center justify-between">
+                                                <div>
+                                                    <div className="text-3xl font-black text-gray-800">
+                                                        {getCountdown(eta.eta)}
+                                                    </div>
+                                                    <div className="text-gray-500 font-medium mt-1">
+                                                        預計時間: {formatTime(eta.eta)}
+                                                    </div>
+                                                </div>
+                                                <div className="flex flex-col items-end gap-2">
+                                                    <span className="bg-amber-100 text-amber-700 px-3 py-1 rounded-full text-sm font-bold">
+                                                        班次 {index + 1}
+                                                    </span>
+                                                    {eta.rmk_tc && (
+                                                        <span className="text-xs text-red-500 bg-red-50 px-2 py-1 rounded-md">
+                                                            {eta.rmk_tc}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {activeTab === 'journey' && routeStops.length > 0 && (
+                            <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
+                                <div className="bg-white p-5 rounded-3xl shadow-sm border border-amber-100 mb-5 space-y-4">
+                                    <div>
+                                        <label className="block text-sm font-bold text-amber-700 mb-2">起點站 (上車)</label>
+                                        <select 
+                                            className="w-full bg-amber-50 border border-amber-200 text-base rounded-2xl px-4 py-3 outline-none focus:border-amber-400 appearance-none font-medium"
+                                            value={startStop}
+                                            onChange={(e) => setStartStop(e.target.value)}
+                                        >
+                                            <option value="">-- 選擇上車站 --</option>
+                                            {routeStops.map(stop => (
+                                                <option key={`start-${stop.stopId}-${stop.seq}`} value={stop.stopId}>
+                                                    {stop.seq}. {stop.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    
+                                    <div>
+                                        <label className="block text-sm font-bold text-amber-700 mb-2">終點站 (下車)</label>
+                                        <select 
+                                            className="w-full bg-amber-50 border border-amber-200 text-base rounded-2xl px-4 py-3 outline-none focus:border-amber-400 appearance-none font-medium"
+                                            value={endStop}
+                                            onChange={(e) => setEndStop(e.target.value)}
+                                        >
+                                            <option value="">-- 選擇下車站 --</option>
+                                            {routeStops.map(stop => (
+                                                <option key={`end-${stop.stopId}-${stop.seq}`} value={stop.stopId}>
+                                                    {stop.seq}. {stop.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    <button 
+                                        onClick={calculateJourney}
+                                        className="w-full bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white p-4 rounded-2xl font-bold text-lg transition-colors shadow-sm mt-2"
+                                        disabled={loading || !startStop || !endStop}
+                                    >
+                                        計算車程
+                                    </button>
+                                </div>
+
+                                {journeyResult !== null && (
+                                    <div className="bg-gradient-to-br from-amber-400 to-amber-500 p-6 rounded-3xl shadow-md text-center text-white">
+                                        <div className="text-amber-100 font-bold mb-1">預計需要</div>
+                                        <div className="text-6xl font-black mb-2">{journeyResult} <span className="text-2xl font-bold">分鐘</span></div>
+                                        <div className="text-sm text-amber-100 opacity-90">可以安心睡一覺了 Zzz</div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {activeTab === 'eta' && selectedStop && (
+                        <button 
+                            onClick={() => fetchETA()}
+                            className="fixed bottom-8 right-6 w-16 h-16 bg-white border-4 border-amber-400 rounded-full shadow-xl flex items-center justify-center text-amber-500 active:scale-95 transition-transform hover:bg-amber-50 z-50"
+                            disabled={loading}
+                        >
+                           <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                                <path d="M3 3v5h5"/>
+                            </svg>
+                        </button>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
